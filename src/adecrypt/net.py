@@ -3,9 +3,15 @@
 import ipaddress
 import os
 import signal
+import socket
+import struct
 import threading
 
 from .logging_utils import log
+
+# getsockopt to recover the original destination after REDIRECT (Linux/Netfilter).
+# Same value for IPv4 (SO_ORIGINAL_DST, SOL_IP) and IPv6 (IP6T_SO_ORIGINAL_DST, SOL_IPV6).
+SO_ORIGINAL_DST = 80
 
 try:
     from scapy.all import (ARP, Ether, sendp, srp, getmacbyip, get_if_addr,
@@ -49,6 +55,44 @@ def exclude_targets(targets, spec):
         return targets
     drop = set(expand_targets(spec))
     return [t for t in targets if t not in drop]
+
+
+def is_ipv6(addr):
+    """True if `addr` is an IPv6 literal (e.g. '::', '::1', 'fe80::1%eth0')."""
+    try:
+        return ipaddress.ip_address(addr.split("%", 1)[0]).version == 6
+    except ValueError:
+        return False
+
+
+def listen_socket(bind_addr, port, backlog=100):
+    """TCP listening socket on `bind_addr`:`port`, IPv4 or IPv6 by literal.
+
+    IPv6 sockets are IPV6_V6ONLY so the IPv4 and IPv6 families stay separate
+    (an IPv4 listener on 0.0.0.0 is unaffected and SO_ORIGINAL_DST stays valid)."""
+    v6 = is_ipv6(bind_addr)
+    srv = socket.socket(socket.AF_INET6 if v6 else socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    if v6:
+        srv.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+    srv.bind((bind_addr.split("%", 1)[0] if v6 else bind_addr, port))
+    srv.listen(backlog)
+    return srv
+
+
+def original_dst(sock):
+    """(ip, port) destination of a REDIRECTed connection, for IPv4 or IPv6 sockets.
+
+    Raises OSError when the lookup is unavailable (e.g. not a redirected connection)."""
+    if sock.family == socket.AF_INET6:
+        # struct sockaddr_in6: family(2) port(2, BE) flowinfo(4) addr(16) scope(4)
+        data = sock.getsockopt(socket.IPPROTO_IPV6, SO_ORIGINAL_DST, 28)
+        port = struct.unpack("!H", data[2:4])[0]
+        return socket.inet_ntop(socket.AF_INET6, data[8:24]), port
+    # struct sockaddr_in: family(2) port(2, BE) addr(4)
+    data = sock.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+    port = struct.unpack("!H", data[2:4])[0]
+    return socket.inet_ntoa(data[4:8]), port
 
 
 # --------------------------------------------------------------------------- #
@@ -178,25 +222,35 @@ class ARPSpoofer(threading.Thread):
 # NAT redirection: REDIRECT the <ports> traffic (opt. <dst>) to the local proxy
 # --------------------------------------------------------------------------- #
 class NetRedirect:
-    def __init__(self, ports, proxy_port, only_ips=None):
+    """REDIRECT rules in the nat PREROUTING chain.
+
+    `ipv6=False` -> iptables (IPv4 destinations only); `ipv6=True` -> ip6tables
+    (IPv6 destinations only). `only_ips` entries of the other family are ignored."""
+    def __init__(self, ports, proxy_port, only_ips=None, ipv6=False):
         self.ports = ports
         self.proxy_port = proxy_port
-        self.only_ips = only_ips or [None]
+        self.ipv6 = ipv6
+        # an explicit --only-ips list with no entry of this family -> no rules at all
+        # (never fall back to "redirect every destination")
+        self.only_ips = ([ip for ip in only_ips if is_ipv6(ip) == ipv6]
+                         if only_ips else [None])
         self._old = None
 
     def _rules(self, action):
+        binary = "ip6tables" if self.ipv6 else "iptables"
         for p in self.ports:
             for dst in self.only_ips:
                 d = f"-d {dst} " if dst else ""
                 tail = " 2>/dev/null" if action == "-D" else ""
-                os.system(f"iptables -t nat {action} PREROUTING -p tcp {d}"
+                os.system(f"{binary} -t nat {action} PREROUTING -p tcp {d}"
                           f"--dport {p} -j REDIRECT --to-ports {self.proxy_port}{tail}")
 
     def enable(self):
         self._old = open("/proc/sys/net/ipv4/ip_forward").read().strip()
         open("/proc/sys/net/ipv4/ip_forward", "w").write("1")
         self._rules("-A")
-        log.info("[NET] ip_forward=1, REDIRECT ports=%s dst=%s -> :%d",
+        log.info("[NET] %s ip_forward=1, REDIRECT ports=%s dst=%s -> :%d",
+                 "ip6tables" if self.ipv6 else "iptables",
                  self.ports, self.only_ips, self.proxy_port)
 
     def disable(self):
