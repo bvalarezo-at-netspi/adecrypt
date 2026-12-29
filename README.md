@@ -236,6 +236,20 @@ sudo SSLKEYLOGFILE=/tmp/adecrypt_keys.log python3 adecrypt.py https \
 
 Works for `https`, `ldaps`, `rdp` (both TLS legs are logged).
 
+Or let adecrypt do both steps with `--keylog` and `--pcap`:
+
+```bash
+sudo python3 adecrypt.py https --targets ... --gateway ... --interface eth0 \
+  --only-ips 10.10.20.11 --pfx app.pfx \
+  --keylog ./loot/keys.log --pcap ./loot/https.pcap
+# Wireshark: open https.pcap, set the TLS (Pre)-Master-Secret log filename to keys.log
+```
+
+- `--keylog FILE` writes the session keys in NSS key log format (created `0600`). Treat it as
+  sensitive: it decrypts the captured sessions.
+- `--pcap FILE` captures the intercepted TCP ports on `--interface` before REDIRECT, so it
+  contains both legs. It works with `--no-spoofing` too.
+
 ## Shutdown
 
 A single `Ctrl-C` performs a clean shutdown (ARP restore, NAT rules removed, `ip_forward`
