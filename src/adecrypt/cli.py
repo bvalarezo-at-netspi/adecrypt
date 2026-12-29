@@ -96,6 +96,11 @@ def build_parser():
     hg = h.add_argument_group("https")
     hg.add_argument("--ports", default="443", help="HTTPS ports to intercept (443,8443)")
     hg.add_argument("--proxy-port", type=int, default=8443)
+    hg.add_argument("--intercept", action="store_true",
+                    help="explicit TLS-interception proxy: clients send HTTP CONNECT to this "
+                         "host (set it as their HTTPS proxy). Each host gets a cert from "
+                         "--pfx/--certdir/--ca-* by SNI. No REDIRECT, no ARP, so "
+                         "--targets/--gateway are not needed.")
     hg.add_argument("--only-ips", help="restrict MITM to these server IPs (a,b)")
     hg.add_argument("--verify-upstream", action="store_true",
                     help="validate the real server cert (default: no)")
@@ -225,7 +230,8 @@ def _raise_fd_limit():
 
 def _check_net_args(args, ap):
     """--targets and --gateway are needed only for ARP spoofing."""
-    if getattr(args, "no_spoofing", False) or getattr(args, "no_arp", False):
+    if (getattr(args, "no_spoofing", False) or getattr(args, "no_arp", False)
+            or getattr(args, "intercept", False)):
         if args.targets or args.gateway:
             log.warning("[NO-SPOOF] --targets/--gateway ignored: no ARP spoofing")
         return
