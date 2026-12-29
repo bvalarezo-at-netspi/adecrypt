@@ -304,6 +304,37 @@ class NetRedirect:
 
 
 # --------------------------------------------------------------------------- #
+# Packet capture (--pcap): sniff the interface for the intercepted TCP ports
+# --------------------------------------------------------------------------- #
+def start_capture(args, shutdown, ports):
+    """Write the TCP traffic on `ports` (plus the listen ports) to --pcap, if given.
+
+    Captured on the interface, before REDIRECT, so the file holds both legs
+    (victim <-> server and adecrypt <-> server). Pair it with --keylog to decrypt."""
+    if not getattr(args, "pcap", None):
+        return None
+    from scapy.all import AsyncSniffer
+    from scapy.utils import PcapWriter
+    all_ports = sorted({*ports, args.proxy_port} if hasattr(args, "proxy_port") else set(ports))
+    writer = PcapWriter(args.pcap, append=False, sync=True)
+    sniffer = AsyncSniffer(iface=args.interface, store=False, prn=writer.write,
+                           filter="tcp and (" + " or ".join(f"port {p}" for p in all_ports) + ")")
+    sniffer.start()
+
+    def stop():
+        try:
+            sniffer.stop()
+        finally:
+            writer.close()
+            log.info("[PCAP] capture closed -> %s", args.pcap)
+
+    shutdown.register(stop)
+    log.info("[PCAP] capturing TCP ports %s on %s -> %s",
+             all_ports, args.interface, args.pcap)
+    return sniffer
+
+
+# --------------------------------------------------------------------------- #
 # Clean shutdown: signals + cleanup registry (once only), clean exit
 # --------------------------------------------------------------------------- #
 class Shutdown:

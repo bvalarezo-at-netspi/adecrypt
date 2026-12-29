@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, unquote_plus
 from .. import certreq
 from ..certs import CertStore, enable_keylog, upstream_context
 from ..logging_utils import cred, log
-from ..net import (ARPSpoofer, Shutdown, enable_redirects, exclude_targets,
+from ..net import (ARPSpoofer, Shutdown, enable_redirects, start_capture, exclude_targets,
                    expand_targets, is_ipv6, open_listeners, original_dst, start_accept_loops)
 # Internal NTLM relay -> DC LDAPS: we reuse AS IS the BER/SPNEGO and the
 # multi-session shell already written for the ldaps mode (no impacket, all handmade).
@@ -677,6 +677,7 @@ def run(args):
     shutdown = Shutdown()
     spoofer = None
     enable_redirects(args, shutdown, ports, args.proxy_port, only_ips)
+    start_capture(args, shutdown, ports)
     if not (args.no_arp or args.no_spoofing):
         spoofer = ARPSpoofer(targets, args.gateway, args.interface,
                              extra_peers=[i for i in only_ips or [] if not is_ipv6(i)])

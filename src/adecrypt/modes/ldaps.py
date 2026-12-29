@@ -24,7 +24,7 @@ import time
 
 from ..certs import CertStore, upstream_context
 from ..logging_utils import cred, log
-from ..net import (ARPSpoofer, Shutdown, enable_redirects, exclude_targets, expand_targets,
+from ..net import (ARPSpoofer, Shutdown, enable_redirects, start_capture, exclude_targets, expand_targets,
                    is_ipv6, open_listeners, original_dst, start_accept_loops)
 
 STARTTLS_OID = b"1.3.6.1.4.1.1466.20037"
@@ -1733,6 +1733,7 @@ def run(args):
     shutdown = Shutdown()
     spoofer = None
     enable_redirects(args, shutdown, ports, args.proxy_port, only_ips)
+    start_capture(args, shutdown, ports)
     if not (args.no_arp or args.no_spoofing):
         # also poison the victims AGAINST the DCs (intra-/24 LDAP traffic = direct L2,
         # does not go through the gateway) - see the RDP mode.

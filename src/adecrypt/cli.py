@@ -24,6 +24,12 @@ def _add_net_opts(p):
                         "REDIRECTs IPv6 traffic with ip6tables.")
     g.add_argument("--listen-addr6", default="::", metavar="ADDR6",
                    help="IPv6 address for the --ipv6 listener (default :: = all addresses)")
+    g.add_argument("--pcap", metavar="FILE",
+                   help="save the intercepted TCP traffic (both legs) to a pcap file. "
+                        "Use with --keylog to decrypt the TLS in Wireshark/tcpdump.")
+    g.add_argument("--keylog", metavar="FILE",
+                   help="write the TLS session keys (NSS key log format) to FILE, "
+                        "same as SSLKEYLOGFILE. Sensitive: contains session secrets.")
     g.add_argument("--no-spoofing", action="store_true",
                    help="do not spoof (no ARP). The iptables/ip6tables REDIRECT rules "
                         "and ip_forward are still applied. Use with an external spoofing "
@@ -234,6 +240,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.mode_name in ("https", "rdp", "ldaps"):
         _check_net_args(args, ap)
+    if getattr(args, "keylog", None):
+        # create the file private (0600): it holds TLS session secrets
+        os.close(os.open(args.keylog, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))
+        os.environ["SSLKEYLOGFILE"] = args.keylog
+        log.info("[KEYLOG] TLS keys -> %s", args.keylog)
     setup_logging(args.logdir, getattr(args, "verbose", False))
 
     _require_root()
