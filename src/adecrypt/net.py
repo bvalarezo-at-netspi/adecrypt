@@ -113,10 +113,7 @@ def open_listeners(args, port, label):
 
 
 def enable_redirects(args, shutdown, ports, proxy_port, only_ips):
-    """REDIRECT rules (iptables, plus ip6tables with --ipv6). Skipped with --observe-only."""
-    if args.observe_only:
-        log.info("[OBSERVE] passive mode: no REDIRECT, no ip_forward change, no ARP spoofing")
-        return
+    """REDIRECT rules (iptables, plus ip6tables with --ipv6). Always applied."""
     families = [False, True] if args.ipv6 else [False]
     for ipv6 in families:
         r = NetRedirect(ports, proxy_port, only_ips, ipv6=ipv6)

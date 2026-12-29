@@ -9,10 +9,11 @@ from .logging_utils import log, setup_logging
 
 def _add_net_opts(p):
     g = p.add_argument_group("network (MITM)")
-    g.add_argument("--targets", required=True,
-                   help="IP, list (a,b), CIDR (10.10.20.0/24), "
-                        "range (x.10-50 or x.10-x.50)")
-    g.add_argument("--gateway", required=True, help="target subnet gateway")
+    g.add_argument("--targets",
+                   help="IP, list (a,b), CIDR (10.10.20.0/24), range (x.10-50 or x.10-x.50). "
+                        "Required unless --no-spoofing.")
+    g.add_argument("--gateway", help="target subnet gateway. "
+                                     "Required unless --no-spoofing.")
     g.add_argument("--interface", required=True, help="network interface")
     g.add_argument("--no-arp", action="store_true",
                    help="do not run ARP spoof (redirection already in place)")
@@ -23,10 +24,10 @@ def _add_net_opts(p):
                         "REDIRECTs IPv6 traffic with ip6tables.")
     g.add_argument("--listen-addr6", default="::", metavar="ADDR6",
                    help="IPv6 address for the --ipv6 listener (default :: = all addresses)")
-    g.add_argument("--observe-only", action="store_true",
-                   help="passive: listen only. No ARP spoofing, no iptables/ip6tables "
-                        "REDIRECT, no ip_forward change. Traffic must reach the listener "
-                        "by other means (e.g. your own spoofing tool).")
+    g.add_argument("--no-spoofing", action="store_true",
+                   help="do not spoof (no ARP). The iptables/ip6tables REDIRECT rules "
+                        "and ip_forward are still applied. Use with an external spoofing "
+                        "tool; --targets and --gateway are then optional.")
     g.add_argument("--exclude", metavar="IP/LIST/CIDR/RANGE",
                    help="do NOT poison these hosts (same syntax as --targets): "
                         "your machine, a sensitive host, a range to spare. Your "
@@ -216,8 +217,23 @@ def _raise_fd_limit():
         log.debug("setrlimit nofile failed: %s", e)
 
 
+def _check_net_args(args, ap):
+    """--targets and --gateway are needed only for ARP spoofing."""
+    if getattr(args, "no_spoofing", False) or getattr(args, "no_arp", False):
+        if args.targets or args.gateway:
+            log.warning("[NO-SPOOF] --targets/--gateway ignored: no ARP spoofing")
+        return
+    if not args.targets:
+        ap.error("--targets is required (unless --no-spoofing)")
+    if not args.gateway:
+        ap.error("--gateway is required (unless --no-spoofing)")
+
+
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if args.mode_name in ("https", "rdp", "ldaps"):
+        _check_net_args(args, ap)
     setup_logging(args.logdir, getattr(args, "verbose", False))
 
     _require_root()

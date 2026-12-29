@@ -629,7 +629,7 @@ class ProxyConn(threading.Thread):
 # Mode entry point
 # --------------------------------------------------------------------------- #
 def run(args):
-    targets = exclude_targets(expand_targets(args.targets), args.exclude)
+    targets = exclude_targets(expand_targets(args.targets or ""), args.exclude)
     ports = [int(p) for p in args.ports.split(",")]
     log.info("[*] %d target(s) to spoof%s", len(targets),
              f" (excluded: {args.exclude})" if args.exclude else "")
@@ -677,7 +677,7 @@ def run(args):
     shutdown = Shutdown()
     spoofer = None
     enable_redirects(args, shutdown, ports, args.proxy_port, only_ips)
-    if not (args.no_arp or args.observe_only):
+    if not (args.no_arp or args.no_spoofing):
         spoofer = ARPSpoofer(targets, args.gateway, args.interface,
                              extra_peers=[i for i in only_ips or [] if not is_ipv6(i)])
         spoofer.start()
