@@ -154,6 +154,24 @@ sudo python3 adecrypt.py https \
 # then: nc 127.0.0.1 11337   ->   sessions | use <id> | grant_dcsync <user> | set_rbcd ...
 ```
 
+### Explicit interception (`--intercept`)
+
+Without ARP or REDIRECT, a client can use adecrypt as an HTTPS proxy: it sends `CONNECT host:port`
+to this host, adecrypt answers `200`, presents a certificate for that host (chosen by SNI from
+`--pfx`, `--certdir` or the `--ca-*` options) and relays the traffic to the real server. Every
+host is intercepted, so the client must trust the ESC17 CA. No spoofing is performed, so
+`--targets` and `--gateway` are not needed.
+
+```bash
+sudo python3 adecrypt.py https --intercept --interface eth0 \
+  --pfx app.pfx --proxy-port 8443
+# client:  curl -k -x http://<adecrypt-ip>:8443 https://wk01.esc17.local/
+```
+
+Plain HTTP requests (not `CONNECT`) get `405 Method Not Allowed`. `--pcap` and `--keylog` work
+in this mode too. This mode was tested with `curl` against a local TLS server; it has not been
+tested with browsers or with hosts outside the static certificate.
+
 ## `ldaps` - cleartext binds and session hijacking
 
 Targets integrations that authenticate to AD over LDAPS/StartTLS (appliances, service
