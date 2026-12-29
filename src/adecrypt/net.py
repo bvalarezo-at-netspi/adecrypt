@@ -95,6 +95,52 @@ def original_dst(sock):
     return socket.inet_ntoa(data[4:8]), port
 
 
+def open_listeners(args, port, label):
+    """IPv4 listener on --listen-addr; with --ipv6 also an IPv6 listener on --listen-addr6.
+
+    Both use the same port: the IPv6 socket is V6ONLY, so the two never conflict."""
+    if is_ipv6(args.listen_addr):
+        raise SystemExit("[!] --listen-addr is the IPv4 listener; use --ipv6 "
+                         "(with --listen-addr6) to add an IPv6 listener")
+    socks = [listen_socket(args.listen_addr, port)]
+    log.info("[%s] listening on %s:%d (IPv4)", label, args.listen_addr, port)
+    if args.ipv6:
+        if not is_ipv6(args.listen_addr6):
+            raise SystemExit(f"[!] --listen-addr6 {args.listen_addr6!r} is not an IPv6 address")
+        socks.append(listen_socket(args.listen_addr6, port))
+        log.info("[%s] listening on [%s]:%d (IPv6)", label, args.listen_addr6, port)
+    return socks
+
+
+def enable_redirects(args, shutdown, ports, proxy_port, only_ips):
+    """REDIRECT rules (iptables, plus ip6tables with --ipv6). Skipped with --observe-only."""
+    if args.observe_only:
+        log.info("[OBSERVE] passive mode: no REDIRECT, no ip_forward change, no ARP spoofing")
+        return
+    families = [False, True] if args.ipv6 else [False]
+    for ipv6 in families:
+        r = NetRedirect(ports, proxy_port, only_ips, ipv6=ipv6)
+        r.enable()
+        shutdown.register(r.disable)
+
+
+def start_accept_loops(socks, shutdown, handler):
+    """One accept thread per listener; each accepted socket is wrapped in handler(conn).start()."""
+    for srv in socks:
+        shutdown.register(srv.close)
+        threading.Thread(target=_accept_loop, args=(srv, shutdown, handler),
+                         daemon=True).start()
+
+
+def _accept_loop(srv, shutdown, handler):
+    while not shutdown.stopping():
+        try:
+            conn = srv.accept()[0]
+        except OSError:
+            break
+        handler(conn).start()
+
+
 # --------------------------------------------------------------------------- #
 # ARP spoofing (L2) with fast broadcast discovery
 # --------------------------------------------------------------------------- #

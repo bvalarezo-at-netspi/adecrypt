@@ -17,10 +17,16 @@ def _add_net_opts(p):
     g.add_argument("--no-arp", action="store_true",
                    help="do not run ARP spoof (redirection already in place)")
     g.add_argument("--listen-addr", default="0.0.0.0", metavar="ADDR",
-                   help="local address the MITM listener binds to. IPv4 (default 0.0.0.0) "
-                        "or IPv6 (e.g. :: for all IPv6 addresses, or a specific IPv6 "
-                        "address). An IPv6 listener REDIRECTs with ip6tables; ARP spoofing "
-                        "stays IPv4-only.")
+                   help="IPv4 address the MITM listener binds to (default 0.0.0.0)")
+    g.add_argument("--ipv6", action="store_true",
+                   help="also listen on IPv6, alongside the IPv4 listener (same port). "
+                        "REDIRECTs IPv6 traffic with ip6tables.")
+    g.add_argument("--listen-addr6", default="::", metavar="ADDR6",
+                   help="IPv6 address for the --ipv6 listener (default :: = all addresses)")
+    g.add_argument("--observe-only", action="store_true",
+                   help="passive: listen only. No ARP spoofing, no iptables/ip6tables "
+                        "REDIRECT, no ip_forward change. Traffic must reach the listener "
+                        "by other means (e.g. your own spoofing tool).")
     g.add_argument("--exclude", metavar="IP/LIST/CIDR/RANGE",
                    help="do NOT poison these hosts (same syntax as --targets): "
                         "your machine, a sensitive host, a range to spare. Your "
